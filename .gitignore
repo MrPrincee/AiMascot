@@ -2,4 +2,4 @@ test_main.http
 .env
 __pycache__/
 aimascot-hands-free-test.html
-.idea/
+/.idea/
