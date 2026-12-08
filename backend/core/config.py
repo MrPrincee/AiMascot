@@ -7,7 +7,7 @@ class Settings(BaseSettings):
 
     gemini_api_key: SecretStr
     gemini_model: str = "gemini-4-live"
-
+    gemini_text_model: str = "gemini-3.5-flash-lite"
 
 class QdrantSettings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
@@ -18,3 +18,5 @@ class QdrantSettings(BaseSettings):
     qdrant_vector_name: str = "dense"
     qdrant_embedding_model: str = "sentence-transformers/all-MiniLM-L6-v2"
     qdrant_text_field: str = "content"
+    qdrant_sparse_vector_name: str = "bm25"
+    qdrant_sparse_embedding_model: str = "Qdrant/bm25"

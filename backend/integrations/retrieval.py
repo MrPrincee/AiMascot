@@ -16,12 +16,26 @@ def retrieve_passages(question: str) -> list[dict[str, str]]:
     try:
         result = client.query_points(
             collection_name=settings.qdrant_collection,
-            using=settings.qdrant_vector_name,
-            query=models.Document(
-                text=question,
-                model=settings.qdrant_embedding_model,
-            ),
-            limit=3,
+            prefetch=[
+                models.Prefetch(
+                    query=models.Document(
+                        text=question,
+                        model=settings.qdrant_embedding_model,
+                    ),
+                    using=settings.qdrant_vector_name,
+                    limit=20,
+                ),
+                models.Prefetch(
+                    query=models.Document(
+                        text=question,
+                        model=settings.qdrant_sparse_embedding_model,
+                    ),
+                    using=settings.qdrant_sparse_vector_name,
+                    limit=20,
+                ),
+            ],
+            query=models.RrfQuery(rrf=models.Rrf()),
+            limit=5,
             with_payload=["title", settings.qdrant_text_field],
         )
 
