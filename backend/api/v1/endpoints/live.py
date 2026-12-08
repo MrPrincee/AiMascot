@@ -11,6 +11,7 @@ from google.genai.live import AsyncSession
 from backend.integrations.gemini_live import (
     open_live_session,
     reply_to_clip,
+    respond_to_tool_call,
     send_pcm,
     stream_reply,
 )
@@ -64,11 +65,28 @@ async def relay_realtime(
             else:
                 raise ValueError("Audio can only be sent between start and stop.")
 
-    async def send_gemini_audio() -> None:
+    async def relay_gemini_events(tool_tasks: asyncio.TaskGroup) -> None:
         nonlocal turn
+        pending_tools: dict[str, asyncio.Task[None]] = {}
 
         while True:
             async for event in session.receive():
+                if cancellation := event.tool_call_cancellation:
+                    for call_id in cancellation.ids or []:
+                        if task := pending_tools.get(call_id):
+                            task.cancel()
+
+                if tool_call := event.tool_call:
+                    for call in tool_call.function_calls or []:
+                        call_id = call.id
+                        if call_id is None or call_id in pending_tools:
+                            continue
+                        task = tool_tasks.create_task(respond_to_tool_call(session, call))
+                        pending_tools[call_id] = task
+                        task.add_done_callback(
+                            lambda _, call_id=call_id: pending_tools.pop(call_id, None),
+                        )
+
                 content = event.server_content
 
                 if automatic_vad:
@@ -102,6 +120,10 @@ async def relay_realtime(
             else:
                 raise ConnectionError("Gemini Live closed the audio stream.")
 
+    async def send_gemini_audio() -> None:
+        async with asyncio.TaskGroup() as tool_tasks:
+            await relay_gemini_events(tool_tasks)
+
     tasks = (
         asyncio.create_task(receive_browser_audio()),
         asyncio.create_task(send_gemini_audio()),
@@ -128,7 +150,10 @@ async def serve_realtime(websocket: WebSocket) -> None:
         async with AsyncExitStack() as stack:
             async with asyncio.timeout(15):
                 session = await stack.enter_async_context(
-                    open_live_session(automatic_vad=automatic_vad),
+                    open_live_session(
+                        automatic_vad=automatic_vad,
+                        enable_knowledge_search=False,
+                    ),
                 )
 
             await websocket.send_json(
