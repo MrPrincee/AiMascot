@@ -1,2 +1,3 @@
 test_main.http
 .env
+__pycache__/
