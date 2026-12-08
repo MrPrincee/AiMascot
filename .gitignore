@@ -2,3 +2,4 @@ test_main.http
 .env
 __pycache__/
 aimascot-voice-test.html
+.idea

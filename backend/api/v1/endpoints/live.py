@@ -1,12 +1,120 @@
 import asyncio
-from contextlib import aclosing
+import logging
+from contextlib import AsyncExitStack, aclosing
+from dataclasses import dataclass
 from time import perf_counter
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+from google.genai import types
+from google.genai.live import AsyncSession
 
-from backend.integrations.gemini_live import reply_to_clip, stream_reply
+from backend.integrations.gemini_live import (
+    open_live_session,
+    reply_to_clip,
+    send_pcm,
+    stream_reply,
+)
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
+
+
+@dataclass
+class RealtimeTurn:
+    ended_at: float | None = None
+    first_audio_ms: float | None = None
+
+
+async def relay_realtime(websocket: WebSocket, session: AsyncSession) -> None:
+    turn: RealtimeTurn | None = None
+
+    async def receive_browser_audio() -> None:
+        nonlocal turn
+
+        while True:
+            message = await websocket.receive()
+            if message["type"] == "websocket.disconnect":
+                return
+
+            command = message.get("text")
+            pcm = message.get("bytes")
+            if command == "start" and turn is None:
+                turn = RealtimeTurn()
+                await session.send_realtime_input(activity_start=types.ActivityStart())
+            elif turn is not None and turn.ended_at is None:
+                if command == "stop":
+                    turn.ended_at = perf_counter()
+                    await session.send_realtime_input(activity_end=types.ActivityEnd())
+                elif pcm and len(pcm) % 2 == 0:
+                    await send_pcm(session, pcm)
+                else:
+                    raise ValueError("Invalid microphone audio message.")
+            else:
+                raise ValueError("Audio can only be sent between start and stop.")
+
+    async def send_gemini_audio() -> None:
+        nonlocal turn
+
+        # The SDK's receive iterator ends at turnComplete. Keep listening
+        # with the same session so a second recording can follow the first.
+        while True:
+            async for event in session.receive():
+                if turn is None or turn.ended_at is None:
+                    continue
+
+                chunk = event.data
+                if chunk:
+                    if turn.first_audio_ms is None:
+                        turn.first_audio_ms = (perf_counter() - turn.ended_at) * 1000
+                    await websocket.send_bytes(chunk)
+
+                if event.server_content and event.server_content.turn_complete:
+                    timings = {
+                        "gemini_first_chunk_ms": turn.first_audio_ms,
+                        "backend_turn_ms": (perf_counter() - turn.ended_at) * 1000,
+                    }
+                    turn = None
+                    await websocket.send_json({"type": "done", "timings": timings})
+                    break
+            else:
+                raise ConnectionError("Gemini Live closed the audio stream.")
+
+    tasks = (
+        asyncio.create_task(receive_browser_audio()),
+        asyncio.create_task(send_gemini_audio()),
+    )
+    try:
+        completed, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+        for task in completed:
+            task.result()
+    finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+async def serve_realtime(websocket: WebSocket) -> None:
+    started_at = perf_counter()
+    try:
+        async with AsyncExitStack() as stack:
+            async with asyncio.timeout(15):
+                session = await stack.enter_async_context(open_live_session())
+            await websocket.send_json(
+                {
+                    "type": "ready",
+                    "session_setup_ms": (perf_counter() - started_at) * 1000,
+                },
+            )
+            await relay_realtime(websocket, session)
+    except WebSocketDisconnect:
+        return
+    except Exception:
+        logger.exception("Gemini Live WebSocket failed")
+        try:
+            await websocket.send_json(
+                {"type": "error", "message": "Gemini Live disconnected. Reconnecting…"},
+            )
+            await websocket.close(code=1011)
+        except (WebSocketDisconnect, RuntimeError, OSError):
+            pass
 
 
 async def send_streamed_reply(websocket: WebSocket, pcm: bytes) -> None:
@@ -28,6 +136,10 @@ async def send_streamed_reply(websocket: WebSocket, pcm: bytes) -> None:
 @router.websocket("/live")
 async def live_socket(websocket: WebSocket):
     await websocket.accept()
+    if websocket.query_params.get("realtime") == "1":
+        await serve_realtime(websocket)
+        return
+
     streaming = websocket.query_params.get("stream") == "1"
 
     try:

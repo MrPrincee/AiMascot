@@ -1,19 +1,17 @@
 import asyncio
 from collections.abc import AsyncIterator
-from contextlib import aclosing
+from contextlib import aclosing, asynccontextmanager
 from time import perf_counter
 
 from google import genai
 from google.genai import types
+from google.genai.live import AsyncSession
 
 from backend.core.config import Settings
 
 
-async def stream_reply(
-    pcm: bytes,
-    timings: dict[str, float],
-) -> AsyncIterator[bytes]:
-    started_at = perf_counter()
+@asynccontextmanager
+async def open_live_session() -> AsyncIterator[AsyncSession]:
     settings = Settings()
 
     config = types.LiveConnectConfig(
@@ -33,30 +31,38 @@ async def stream_reply(
             model=settings.gemini_model,
             config=config,
         ) as session:
-            ready_at = perf_counter()
-            timings["session_setup_ms"] = (ready_at - started_at) * 1000
-            await session.send_realtime_input(activity_start=types.ActivityStart())
+            yield session
 
-            for offset in range(0, len(pcm), 3200):
-                await session.send_realtime_input(
-                    audio=types.Blob(
-                        data=pcm[offset : offset + 3200],
-                        mime_type="audio/pcm;rate=16000",
-                    ),
-                )
 
-            await session.send_realtime_input(activity_end=types.ActivityEnd())
-            sent_at = perf_counter()
-            timings["input_send_ms"] = (sent_at - ready_at) * 1000
+async def send_pcm(session: AsyncSession, pcm: bytes) -> None:
+    await session.send_realtime_input(
+        audio=types.Blob(data=pcm, mime_type="audio/pcm;rate=16000"),
+    )
 
-            async for event in session.receive():
-                chunk = event.data
-                if chunk:
-                    if "gemini_first_chunk_ms" not in timings:
-                        timings["gemini_first_chunk_ms"] = (
-                            perf_counter() - sent_at
-                        ) * 1000
-                    yield chunk
+
+async def stream_reply(
+    pcm: bytes,
+    timings: dict[str, float],
+) -> AsyncIterator[bytes]:
+    started_at = perf_counter()
+    async with open_live_session() as session:
+        ready_at = perf_counter()
+        timings["session_setup_ms"] = (ready_at - started_at) * 1000
+        await session.send_realtime_input(activity_start=types.ActivityStart())
+
+        for offset in range(0, len(pcm), 3200):
+            await send_pcm(session, pcm[offset : offset + 3200])
+
+        await session.send_realtime_input(activity_end=types.ActivityEnd())
+        sent_at = perf_counter()
+        timings["input_send_ms"] = (sent_at - ready_at) * 1000
+
+        async for event in session.receive():
+            chunk = event.data
+            if chunk:
+                if "gemini_first_chunk_ms" not in timings:
+                    timings["gemini_first_chunk_ms"] = (perf_counter() - sent_at) * 1000
+                yield chunk
 
 
 async def reply_to_clip(pcm: bytes) -> bytes:
