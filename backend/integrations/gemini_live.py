@@ -11,14 +11,17 @@ from backend.core.config import Settings
 
 
 @asynccontextmanager
-async def open_live_session() -> AsyncIterator[AsyncSession]:
+async def open_live_session(
+    *,
+    automatic_vad: bool = False,
+) -> AsyncIterator[AsyncSession]:
     settings = Settings()
 
     config = types.LiveConnectConfig(
         response_modalities=[types.Modality.AUDIO],
         realtime_input_config=types.RealtimeInputConfig(
             automatic_activity_detection=types.AutomaticActivityDetection(
-                disabled=True,
+                disabled=not automatic_vad,
             ),
         ),
     )
@@ -45,6 +48,7 @@ async def stream_reply(
     timings: dict[str, float],
 ) -> AsyncIterator[bytes]:
     started_at = perf_counter()
+
     async with open_live_session() as session:
         ready_at = perf_counter()
         timings["session_setup_ms"] = (ready_at - started_at) * 1000
@@ -61,7 +65,9 @@ async def stream_reply(
             chunk = event.data
             if chunk:
                 if "gemini_first_chunk_ms" not in timings:
-                    timings["gemini_first_chunk_ms"] = (perf_counter() - sent_at) * 1000
+                    timings["gemini_first_chunk_ms"] = (
+                        perf_counter() - sent_at
+                    ) * 1000
                 yield chunk
 
 

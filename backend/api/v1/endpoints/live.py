@@ -25,7 +25,12 @@ class RealtimeTurn:
     first_audio_ms: float | None = None
 
 
-async def relay_realtime(websocket: WebSocket, session: AsyncSession) -> None:
+async def relay_realtime(
+    websocket: WebSocket,
+    session: AsyncSession,
+    *,
+    automatic_vad: bool = False,
+) -> None:
     turn: RealtimeTurn | None = None
 
     async def receive_browser_audio() -> None:
@@ -38,6 +43,13 @@ async def relay_realtime(websocket: WebSocket, session: AsyncSession) -> None:
 
             command = message.get("text")
             pcm = message.get("bytes")
+
+            if automatic_vad:
+                if not pcm or len(pcm) % 2:
+                    raise ValueError("Expected 16-bit PCM audio.")
+                await send_pcm(session, pcm)
+                continue
+
             if command == "start" and turn is None:
                 turn = RealtimeTurn()
                 await session.send_realtime_input(activity_start=types.ActivityStart())
@@ -55,10 +67,21 @@ async def relay_realtime(websocket: WebSocket, session: AsyncSession) -> None:
     async def send_gemini_audio() -> None:
         nonlocal turn
 
-        # The SDK's receive iterator ends at turnComplete. Keep listening
-        # with the same session so a second recording can follow the first.
         while True:
             async for event in session.receive():
+                content = event.server_content
+
+                if automatic_vad:
+                    if content and content.interrupted:
+                        await websocket.send_json({"type": "interrupted"})
+                    elif chunk := event.data:
+                        await websocket.send_bytes(chunk)
+
+                    if content and content.turn_complete:
+                        await websocket.send_json({"type": "done"})
+                        break
+                    continue
+
                 if turn is None or turn.ended_at is None:
                     continue
 
@@ -68,7 +91,7 @@ async def relay_realtime(websocket: WebSocket, session: AsyncSession) -> None:
                         turn.first_audio_ms = (perf_counter() - turn.ended_at) * 1000
                     await websocket.send_bytes(chunk)
 
-                if event.server_content and event.server_content.turn_complete:
+                if content and content.turn_complete:
                     timings = {
                         "gemini_first_chunk_ms": turn.first_audio_ms,
                         "backend_turn_ms": (perf_counter() - turn.ended_at) * 1000,
@@ -83,27 +106,43 @@ async def relay_realtime(websocket: WebSocket, session: AsyncSession) -> None:
         asyncio.create_task(receive_browser_audio()),
         asyncio.create_task(send_gemini_audio()),
     )
+
     try:
-        completed, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+        completed, _ = await asyncio.wait(
+            tasks,
+            return_when=asyncio.FIRST_COMPLETED,
+        )
         for task in completed:
             task.result()
     finally:
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
+
+
 async def serve_realtime(websocket: WebSocket) -> None:
+    automatic_vad = websocket.query_params.get("vad") == "auto"
     started_at = perf_counter()
+
     try:
         async with AsyncExitStack() as stack:
             async with asyncio.timeout(15):
-                session = await stack.enter_async_context(open_live_session())
+                session = await stack.enter_async_context(
+                    open_live_session(automatic_vad=automatic_vad),
+                )
+
             await websocket.send_json(
                 {
                     "type": "ready",
                     "session_setup_ms": (perf_counter() - started_at) * 1000,
                 },
             )
-            await relay_realtime(websocket, session)
+
+            await relay_realtime(
+                websocket,
+                session,
+                automatic_vad=automatic_vad,
+            )
     except WebSocketDisconnect:
         return
     except Exception:
@@ -136,6 +175,7 @@ async def send_streamed_reply(websocket: WebSocket, pcm: bytes) -> None:
 @router.websocket("/live")
 async def live_socket(websocket: WebSocket):
     await websocket.accept()
+
     if websocket.query_params.get("realtime") == "1":
         await serve_realtime(websocket)
         return
