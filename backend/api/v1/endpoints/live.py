@@ -9,6 +9,7 @@ from google.genai import types
 from google.genai.live import AsyncSession
 
 from backend.integrations.gemini_live import (
+    VoiceEvidence,
     open_live_session,
     reply_to_clip,
     respond_to_tool_call,
@@ -68,9 +69,16 @@ async def relay_realtime(
     async def relay_gemini_events(tool_tasks: asyncio.TaskGroup) -> None:
         nonlocal turn
         pending_tools: dict[str, asyncio.Task[None]] = {}
+        evidence = VoiceEvidence()
 
         while True:
             async for event in session.receive():
+                content = event.server_content
+                if content and content.interrupted:
+                    for task in pending_tools.values():
+                        task.cancel()
+                    evidence = VoiceEvidence()
+
                 if cancellation := event.tool_call_cancellation:
                     for call_id in cancellation.ids or []:
                         if task := pending_tools.get(call_id):
@@ -81,13 +89,22 @@ async def relay_realtime(
                         call_id = call.id
                         if call_id is None or call_id in pending_tools:
                             continue
-                        task = tool_tasks.create_task(respond_to_tool_call(session, call))
+                        task = tool_tasks.create_task(
+                            respond_to_tool_call(session, call, evidence),
+                        )
                         pending_tools[call_id] = task
                         task.add_done_callback(
                             lambda _, call_id=call_id: pending_tools.pop(call_id, None),
                         )
 
-                content = event.server_content
+                if content and content.turn_complete:
+                    citations = [
+                        {**passage, "point_id": str(passage["point_id"])}
+                        for passage in evidence.cited
+                    ]
+                    for task in pending_tools.values():
+                        task.cancel()
+                    evidence = VoiceEvidence()
 
                 if automatic_vad:
                     if content and content.interrupted:
@@ -96,7 +113,7 @@ async def relay_realtime(
                         await websocket.send_bytes(chunk)
 
                     if content and content.turn_complete:
-                        await websocket.send_json({"type": "done"})
+                        await websocket.send_json({"type": "done", "citations": citations})
                         break
                     continue
 
@@ -115,7 +132,9 @@ async def relay_realtime(
                         "backend_turn_ms": (perf_counter() - turn.ended_at) * 1000,
                     }
                     turn = None
-                    await websocket.send_json({"type": "done", "timings": timings})
+                    await websocket.send_json({
+                        "type": "done", "timings": timings, "citations": citations,
+                    })
                     break
             else:
                 raise ConnectionError("Gemini Live closed the audio stream.")
@@ -152,7 +171,7 @@ async def serve_realtime(websocket: WebSocket) -> None:
                 session = await stack.enter_async_context(
                     open_live_session(
                         automatic_vad=automatic_vad,
-                        enable_knowledge_search=False,
+                        enable_knowledge_search=True,
                     ),
                 )
 

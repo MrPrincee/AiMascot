@@ -1,9 +1,17 @@
+from typing import TypedDict
+
 from qdrant_client import QdrantClient, models
 
 from backend.core.config import QdrantSettings
 
 
-def retrieve_passages(question: str) -> list[dict[str, str]]:
+class Passage(TypedDict):
+    point_id: int | str
+    title: str
+    text: str
+
+
+def retrieve_passages(question: str) -> list[Passage]:
     settings = QdrantSettings()
     if not settings.qdrant_url or not settings.qdrant_api_key:
         raise RuntimeError("Set QDRANT_URL and QDRANT_API_KEY in .env")
@@ -39,13 +47,13 @@ def retrieve_passages(question: str) -> list[dict[str, str]]:
             with_payload=["title", settings.qdrant_text_field],
         )
 
-        passages = []
+        passages: list[Passage] = []
         for point in result.points:
             payload = point.payload or {}
             title = payload.get("title")
             text = payload.get(settings.qdrant_text_field)
             if isinstance(title, str) and isinstance(text, str):
-                passages.append({"title": title, "text": text})
+                passages.append({"point_id": point.id, "title": title, "text": text})
 
         return passages
     finally:
