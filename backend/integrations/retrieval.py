@@ -23,6 +23,7 @@ def retrieve_passages(question: str) -> list[Passage]:
         return []
 
     settings = AiMascotQdrantSettings()
+
     collection_name = settings.qdrant_collection_aimascot
     qdrant = QdrantClient(
         url=settings.qdrant_url_aimascot,
