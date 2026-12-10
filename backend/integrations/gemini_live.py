@@ -27,6 +27,7 @@ async def open_live_session() -> AsyncIterator[AsyncSession]:
     settings = GeminiSettings()
     config = types.LiveConnectConfig(
         response_modalities=[types.Modality.AUDIO],
+        output_audio_transcription=types.AudioTranscriptionConfig(),
         speech_config=types.SpeechConfig(
             voice_config=types.VoiceConfig(
                 prebuilt_voice_config=types.PrebuiltVoiceConfig(voice_name='Bodi'),
