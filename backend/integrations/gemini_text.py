@@ -4,7 +4,7 @@ from google import genai
 from google.genai import types
 from pydantic import BaseModel
 
-from backend.core.config import Settings
+from backend.core.config import GeminiSettings
 
 INSUFFICIENT_CONTEXT = "I couldn't find the answer in the retrieved passages."
 
@@ -23,7 +23,7 @@ def answer_from_passages(
     numbered_passages = {
         source_id: passage for source_id, passage in enumerate(passages, start=1)
     }
-    settings = Settings()
+    settings = GeminiSettings()
     with genai.Client(api_key=settings.gemini_api_key.get_secret_value()) as client:
         response = client.models.generate_content(
             model=settings.gemini_text_model,

@@ -4,23 +4,12 @@ from typing import TypedDict
 
 from google import genai
 from google.genai import types
-from pydantic import SecretStr
-from pydantic_settings import BaseSettings, SettingsConfigDict
 from qdrant_client import QdrantClient, models
 
-from backend.core.config import Settings
+from backend.core.config import GeminiSettings,AiMascotQdrantSettings
 
 EMBEDDING_MODEL = "gemini-embedding-2"
 VECTOR_NAME = "dense"
-
-
-class AiMascotQdrantSettings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
-
-    qdrant_url_aimascot: str
-    qdrant_api_key_aimascot: SecretStr
-    qdrant_collection_aimascot: str
-
 
 class Passage(TypedDict):
     point_id: int | str
@@ -57,7 +46,7 @@ def retrieve_passages(question: str) -> list[Passage]:
             )
 
         with genai.Client(
-            api_key=Settings().gemini_api_key.get_secret_value(),
+            api_key=GeminiSettings().gemini_api_key.get_secret_value(),
         ) as gemini:
             response = gemini.models.embed_content(
                 model=EMBEDDING_MODEL,
@@ -79,7 +68,7 @@ def retrieve_passages(question: str) -> list[Passage]:
             collection_name=collection_name,
             query=vector,
             using=vector_name,
-            limit=5,
+            limit=3,
             with_payload=["title", "content"],
         )
 

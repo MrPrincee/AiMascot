@@ -9,7 +9,7 @@ from google import genai
 from google.genai import types
 from google.genai.live import AsyncSession
 
-from backend.core.config import Settings
+from backend.core.config import GeminiSettings
 from backend.integrations.retrieval import Passage, retrieve_passages
 
 logger = logging.getLogger(__name__)
@@ -29,7 +29,7 @@ async def open_live_session(
     automatic_vad: bool = False,
     enable_knowledge_search: bool = False,
 ) -> AsyncIterator[AsyncSession]:
-    settings = Settings()
+    settings = GeminiSettings()
 
     config = types.LiveConnectConfig(
         response_modalities=[types.Modality.AUDIO],
@@ -60,7 +60,7 @@ async def open_live_session(
                             properties={
                                 "question": types.Schema(
                                     type=types.Type.STRING,
-                                    description="The question translated into English, preserving names and titles.",
+                                    description="The user's question in its original language, preserving names and titles.",
                                 ),
                             },
                             required=["question"],
@@ -87,9 +87,8 @@ async def open_live_session(
         ]
         config.system_instruction = (
             "For factual questions, call search_knowledge_base before answering. "
-            "Base the spoken answer on the returned passages and mention the supporting title. "
-            "Translate non-English questions into English before calling the tool. "
             "Always pass the search query in English, preserving names and titles. "
+            "Pass the user's question to search_knowledge_base in its original language, preserving names and titles. "
             "Before speaking a factual answer, call report_citations once with only the "
             "point IDs of the passages that support the answer. Skip it if there is no support. "
             "Speak your final answer in the user's language. "

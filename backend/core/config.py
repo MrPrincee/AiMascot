@@ -2,12 +2,11 @@ from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
-class Settings(BaseSettings):
+class GeminiSettings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     gemini_api_key: SecretStr
     gemini_model: str = "gemini-4-live"
-    gemini_text_model: str = "gemini-3.5-flash-lite"
 
 class QdrantSettings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
@@ -20,3 +19,11 @@ class QdrantSettings(BaseSettings):
     qdrant_text_field: str = "content"
     qdrant_sparse_vector_name: str = "bm25"
     qdrant_sparse_embedding_model: str = "Qdrant/bm25"
+
+
+class AiMascotQdrantSettings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    qdrant_url_aimascot: str
+    qdrant_api_key_aimascot: SecretStr
+    qdrant_collection_aimascot: str
