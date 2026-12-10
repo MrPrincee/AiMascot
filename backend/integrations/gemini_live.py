@@ -87,9 +87,9 @@ async def open_live_session(
         ]
         config.system_instruction = (
             "For factual questions, call search_knowledge_base before answering. "
+            "Base the spoken answer on the returned passages and mention the supporting title. "
             "Translate non-English questions into English before calling the tool. "
             "Always pass the search query in English, preserving names and titles. "
-            "Base the spoken answer on the returned passages and mention the supporting title. "
             "Before speaking a factual answer, call report_citations once with only the "
             "point IDs of the passages that support the answer. Skip it if there is no support. "
             "Speak your final answer in the user's language. "
