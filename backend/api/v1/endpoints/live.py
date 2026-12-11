@@ -47,14 +47,6 @@ async def relay_realtime(websocket: WebSocket, session: AsyncSession) -> None:
                             "text": transcription.text,
                             "finished": transcription.finished,
                         })
-                if content and content.output_transcription:
-                    await websocket.send_json({
-                        "type": "output_transcription",
-                        "transcript": content.output_transcription.model_dump(
-                            mode="json",
-                            exclude_none=True,
-                        ),
-                    })
                 if content and content.interrupted:
                     for task in pending_tools.values():
                         task.cancel()
