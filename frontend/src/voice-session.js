@@ -293,6 +293,7 @@ export function createVoiceSession({
           case "done":
             resetWaiting();
 
+            finishChatMessage("user");
             finishChatMessage("assistant");
 
             replyStarted = false;
