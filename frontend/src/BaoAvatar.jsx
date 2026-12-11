@@ -21,9 +21,13 @@ export default function BaoAvatar({ session, voiceState }) {
   const eyeMask = `bao-eye-mask-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
   const [mouth, setMouth] = useState("X");
   const [blinking, setBlinking] = useState(false);
-  const eyes = blinking
-    ? "closed"
-    : { waiting: "think", speaking: "happy" }[voiceState] ?? "open";
+  const [smilingEyes, setSmilingEyes] = useState(false);
+
+  const speaking = voiceState === "speaking";
+  const expression = speaking && smilingEyes
+    ? "happy"
+    : voiceState === "waiting" ? "think" : "open";
+  const eyes = blinking ? "closed" : expression;
 
   function setGaze(x, y) {
     artwork.current.style.setProperty("--gaze-x", `${x}px`);
@@ -32,8 +36,10 @@ export default function BaoAvatar({ session, voiceState }) {
 
   function trackPointer(event) {
     if (event.pointerType === "touch") return;
+
     const { left, top, width, height } = artwork.current.getBoundingClientRect();
     if (!width || !height) return;
+
     const x = (event.clientX - left - width / 2) / (width / 2);
     const y = (event.clientY - top - height * 0.48) / (height / 2);
     setGaze(Math.max(-6, Math.min(6, x * 6)), Math.max(-5, Math.min(5, y * 5)));
@@ -44,8 +50,10 @@ export default function BaoAvatar({ session, voiceState }) {
 
     function scheduleBlink() {
       const delay = 2800 + Math.random() * 2200;
+
       timer = window.setTimeout(() => {
         setBlinking(true);
+
         timer = window.setTimeout(() => {
           setBlinking(false);
           scheduleBlink();
@@ -58,6 +66,28 @@ export default function BaoAvatar({ session, voiceState }) {
   }, []);
 
   useEffect(() => {
+    if (!speaking) return;
+
+    let timer;
+
+    function showSmile() {
+      setSmilingEyes(true);
+
+      timer = window.setTimeout(() => {
+        setSmilingEyes(false);
+        timer = window.setTimeout(showSmile, 1800);
+      }, 450);
+    }
+
+    timer = window.setTimeout(showSmile, 650);
+
+    return () => {
+      window.clearTimeout(timer);
+      setSmilingEyes(false);
+    };
+  }, [speaking]);
+
+  useEffect(() => {
     let frame;
     let currentMouth = "X";
     let smoothedVolume = 0;
@@ -65,13 +95,17 @@ export default function BaoAvatar({ session, voiceState }) {
     function updateMouth() {
       const rms = session.current?.playbackVolume() ?? 0;
       const smoothing = rms > smoothedVolume ? 0.55 : 0.30;
-      smoothedVolume = rms === 0 ? 0 : smoothedVolume + (rms - smoothedVolume) * smoothing;
+      smoothedVolume = rms === 0
+        ? 0
+        : smoothedVolume + (rms - smoothedVolume) * smoothing;
 
       const nextMouth = mouthForVolume(smoothedVolume);
+
       if (nextMouth !== currentMouth) {
         currentMouth = nextMouth;
         setMouth(nextMouth);
       }
+
       frame = requestAnimationFrame(updateMouth);
     }
 
@@ -88,15 +122,23 @@ export default function BaoAvatar({ session, voiceState }) {
     >
       <div className="bao" ref={artwork} aria-hidden="true">
         <img src={`${SPRITES}svg/base.svg`} alt="" draggable="false" />
-        <svg className="bao-gaze" viewBox="0 0 512 512" hidden={eyes !== "open"}>
+
+        <svg
+          className="bao-gaze"
+          data-speaking={speaking}
+          viewBox="0 0 512 512"
+          hidden={eyes !== "open"}
+        >
           <defs>
             <clipPath id={eyeMask}>
               <ellipse cx="188" cy="244" rx="24" ry="28" />
               <ellipse cx="324" cy="244" rx="24" ry="28" />
             </clipPath>
           </defs>
+
           <ellipse cx="188" cy="244" rx="24" ry="28" fill="#fff" />
           <ellipse cx="324" cy="244" rx="24" ry="28" fill="#fff" />
+
           <g clipPath={`url(#${eyeMask})`}>
             <g className="bao-pupils">
               <ellipse cx="188" cy="247" rx="15.8" ry="19" fill="#15151c" />
@@ -106,6 +148,7 @@ export default function BaoAvatar({ session, voiceState }) {
             </g>
           </g>
         </svg>
+
         {EYE_SPRITES.map((shape) => (
           <img
             key={shape}
@@ -115,6 +158,7 @@ export default function BaoAvatar({ session, voiceState }) {
             hidden={shape !== eyes}
           />
         ))}
+
         {MOUTH_SHAPES.map((shape) => (
           <img
             key={shape}
