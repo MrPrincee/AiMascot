@@ -1,10 +1,39 @@
-
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 
 import BaoAvatar from "./BaoAvatar.jsx";
 import { createVoiceSession } from "./voice-session.js";
 import "./styles.css";
+
+const TOPICS = [
+  {
+    name: "Account",
+    questions: [
+      "How do I register and verify my account?",
+      "How do I enable two-factor authentication?",
+    ],
+  },
+  {
+    name: "Deposits",
+    questions: [
+      "What deposit methods are available?",
+      "What should I do if my deposit is still pending?",
+    ],
+  },
+  {
+    name: "Withdrawals",
+    questions: [
+      "What withdrawal methods are available?",
+      "How long does a withdrawal take?",
+    ],
+  },
+  {
+    name: "Bonuses",
+    questions: [
+      "What are the terms of the welcome bonus?",
+    ],
+  },
+];
 
 function App() {
   const session = useRef(null);
@@ -18,6 +47,7 @@ function App() {
   const [transcript, setTranscript] = useState("");
   const [active, setActive] = useState(false);
   const [chatHistory, setChatHistory] = useState([]);
+  const [selectedTopic, setSelectedTopic] = useState(null);
 
   const activeMessages = useRef({
     user: null,
@@ -182,16 +212,40 @@ function App() {
             </button>
           </div>
 
-          {transcript && (
-            <section
-              id="captions"
-              aria-labelledby="captions-title"
-            >
-              <h3 id="captions-title">Bao’s reply</h3>
+          <section id="topics" aria-labelledby="topics-title">
+            <h3 id="topics-title">Topics you can ask Bao about</h3>
 
-              <p dir="auto">{transcript}</p>
-            </section>
-          )}
+            <div className="controls topic-buttons">
+              {TOPICS.map((topic) => (
+                <button
+                  key={topic.name}
+                  type="button"
+                  aria-pressed={selectedTopic === topic}
+                  onClick={() => setSelectedTopic(topic)}
+                >
+                  {topic.name}
+                </button>
+              ))}
+            </div>
+
+            <div aria-live="polite">
+              {selectedTopic && (
+                <>
+                  <p className="topic-instructions">
+                    {active
+                      ? "Ask Bao one of these questions aloud."
+                      : "Start a conversation, then ask one of these questions aloud."}
+                  </p>
+
+                  <ul className="topic-questions">
+                    {selectedTopic.questions.map((question) => (
+                      <li key={question}>{question}</li>
+                    ))}
+                  </ul>
+                </>
+              )}
+            </div>
+          </section>
 
           <section
             id="chat"

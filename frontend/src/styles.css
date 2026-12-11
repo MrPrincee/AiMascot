@@ -1,4 +1,3 @@
-
 :root {
   color-scheme: dark;
   font-family: system-ui, sans-serif;
@@ -168,8 +167,35 @@ summary:focus-visible {
   outline-offset: 3px;
 }
 
-/* Live captions and citations */
+/* Suggested questions */
 
+.topic-buttons {
+  margin-top: .75rem;
+}
+
+.topic-buttons button[aria-pressed="true"] {
+  background: #59426f;
+  border-color: #dbb4ff;
+}
+
+.topic-instructions,
+.topic-questions {
+  color: var(--muted);
+  line-height: 1.5;
+}
+
+.topic-instructions {
+  margin: .75rem 0 .35rem;
+}
+
+.topic-questions {
+  margin: 0;
+  padding-inline-start: 1.25rem;
+}
+
+/* Conversation sections */
+
+#topics,
 #captions,
 #sources,
 #chat {
