@@ -1,42 +1,53 @@
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 
-import BaoAvatar from "./BaoAvatar.jsx";
+import MascotAvatar from "./MascotAvatar.jsx";
 import { createVoiceSession } from "./voice-session.js";
 import "./styles.css";
 
-const TOPICS = [
-  {
-    name: "Account",
-    questions: [
-      "How do I register and verify my account?",
-      "How do I enable two-factor authentication?",
+const MASCOTS = {
+  bao: {
+    name: "Bao",
+    topics: [
+      {
+        name: "Account",
+        questions: [
+          "How do I register and verify my account?",
+          "How do I enable two-factor authentication?",
+        ],
+      },
+      {
+        name: "Bonuses",
+        questions: ["What are the terms of the welcome bonus?"],
+      },
     ],
   },
-  {
-    name: "Deposits",
-    questions: [
-      "What deposit methods are available?",
-      "What should I do if my deposit is still pending?",
+  tiko: {
+    name: "Tiko",
+    topics: [
+      {
+        name: "Deposits",
+        questions: [
+          "What deposit methods are available?",
+          "What should I do if my deposit is still pending?",
+        ],
+      },
+      {
+        name: "Withdrawals",
+        questions: [
+          "What withdrawal methods are available?",
+          "How long does a withdrawal take?",
+        ],
+      },
     ],
   },
-  {
-    name: "Withdrawals",
-    questions: [
-      "What withdrawal methods are available?",
-      "How long does a withdrawal take?",
-    ],
-  },
-  {
-    name: "Bonuses",
-    questions: [
-      "What are the terms of the welcome bonus?",
-    ],
-  },
-];
+};
 
 function App() {
   const session = useRef(null);
+  const [mascotId, setMascotId] = useState("bao");
+  const mascot = MASCOTS[mascotId];
+  const nextMascotId = mascotId === "bao" ? "tiko" : "bao";
 
   const [voice, setVoice] = useState({
     state: "idle",
@@ -135,6 +146,13 @@ function App() {
     nextMessageId.current = 0;
   }
 
+  function switchMascot() {
+    session.current?.stop();
+    setMascotId(nextMascotId);
+    setSelectedTopic(null);
+    setVoice({ state: "idle", message: "Ready to start" });
+  }
+
   function start() {
     if (session.current) return;
 
@@ -144,6 +162,9 @@ function App() {
     setActive(true);
 
     const next = createVoiceSession({
+      mascotId,
+      mascotName: mascot.name,
+
       onStatus: (message, state) =>
         setVoice({ message, state }),
 
@@ -174,16 +195,24 @@ function App() {
       <h1>AiMascot</h1>
 
       <div className="layout">
-        <BaoAvatar
-          session={session}
-          voiceState={voice.state}
-        />
+        <div className="mascot-panel">
+          <MascotAvatar
+            key={mascotId}
+            mascotId={mascotId}
+            name={mascot.name}
+            session={session}
+            voiceState={voice.state}
+          />
+          <button className="mascot-switch" type="button" onClick={switchMascot}>
+            Switch to {MASCOTS[nextMascotId].name}
+          </button>
+        </div>
 
         <section
           className="conversation"
           aria-labelledby="voice-title"
         >
-          <h2 id="voice-title">Talk to Bao</h2>
+          <h2 id="voice-title">{mascot.name}</h2>
 
           <p
             id="voice-status"
@@ -195,7 +224,7 @@ function App() {
 
           <div className="controls">
             <button
-              id="start"
+              className="start-conversation"
               type="button"
               onClick={start}
               disabled={active}
@@ -213,10 +242,10 @@ function App() {
           </div>
 
           <section id="topics" aria-labelledby="topics-title">
-            <h3 id="topics-title">Topics you can ask Bao about</h3>
+            <h3 id="topics-title">Topics you can ask {mascot.name} about</h3>
 
             <div className="controls topic-buttons">
-              {TOPICS.map((topic) => (
+              {mascot.topics.map((topic) => (
                 <button
                   key={topic.name}
                   type="button"
@@ -233,7 +262,7 @@ function App() {
                 <>
                   <p className="topic-instructions">
                     {active
-                      ? "Ask Bao one of these questions aloud."
+                      ? `Ask ${mascot.name} one of these questions aloud.`
                       : "Start a conversation, then ask one of these questions aloud."}
                   </p>
 
@@ -269,7 +298,7 @@ function App() {
               {chatHistory.length === 0 && (
                 <p className="chat-placeholder">
                   {active
-                    ? "Start speaking to Bao…"
+                    ? `Start speaking to ${mascot.name}…`
                     : "Start a conversation to see your messages."}
                 </p>
               )}
@@ -280,7 +309,7 @@ function App() {
                   className={`chat-message ${message.role}`}
                 >
                   <span className="chat-role">
-                    {message.role === "user" ? "You" : "Bao"}
+                    {message.role === "user" ? "You" : mascot.name}
                   </span>
 
                   <p dir="auto">{message.text}</p>

@@ -1,13 +1,39 @@
 import { useEffect, useId, useRef, useState } from "react";
-import rig from "./bao-rig.json";
+import baoRig from "./bao-rig.json";
+import tikoRig from "./tiko-rig.json";
 
-const SPRITES = `${import.meta.env.BASE_URL}models/bao/`;
+const RIGS = { bao: baoRig, tiko: tikoRig };
+const GAZE = {
+  bao: {
+    centers: [188, 324],
+    eyeY: 244,
+    eyeRx: 24,
+    eyeRy: 28,
+    pupilRx: 15.8,
+    pupilRy: 19,
+    pupilColor: "#15151c",
+    highlightX: 5.8,
+    highlightY: -6.7,
+    highlightRadius: 5.8,
+  },
+  tiko: {
+    centers: [184, 328],
+    eyeY: 232,
+    eyeRx: 30,
+    eyeRy: 36,
+    pupilRx: 19.8,
+    pupilRy: 24.5,
+    pupilColor: "#3a1c10",
+    highlightX: 7.2,
+    highlightY: -8.6,
+    highlightRadius: 7.2,
+  },
+};
 const MOUTH_SHAPES = ["X", "B", "C", "D"];
 const QUIET_RMS = 0.012;
 const MEDIUM_RMS = 0.045;
 const LOUD_RMS = 0.12;
 const BLINK_DURATION_MS = 130;
-const EYE_SPRITES = rig.eyes.filter((shape) => shape !== "open");
 
 function mouthForVolume(rms) {
   if (rms < QUIET_RMS) return "X";
@@ -16,9 +42,13 @@ function mouthForVolume(rms) {
   return "D";
 }
 
-export default function BaoAvatar({ session, voiceState }) {
+export default function MascotAvatar({ mascotId, name, session, voiceState }) {
+  const rig = RIGS[mascotId];
+  const gaze = GAZE[mascotId];
+  const sprites = `${import.meta.env.BASE_URL}models/${mascotId}/`;
+  const eyeSprites = rig.eyes.filter((shape) => shape !== "open");
   const artwork = useRef(null);
-  const eyeMask = `bao-eye-mask-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
+  const eyeMask = `mascot-eye-mask-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
   const [mouth, setMouth] = useState("X");
   const [blinking, setBlinking] = useState(false);
   const [smilingEyes, setSmilingEyes] = useState(false);
@@ -41,7 +71,7 @@ export default function BaoAvatar({ session, voiceState }) {
     if (!width || !height) return;
 
     const x = (event.clientX - left - width / 2) / (width / 2);
-    const y = (event.clientY - top - height * 0.48) / (height / 2);
+    const y = (event.clientY - top - height * gaze.eyeY / rig.canvas[1]) / (height / 2);
     setGaze(Math.max(-6, Math.min(6, x * 6)), Math.max(-5, Math.min(5, y * 5)));
   }
 
@@ -116,43 +146,57 @@ export default function BaoAvatar({ session, voiceState }) {
   return (
     <section
       className="stage"
-      aria-label="Bao character animation"
+      aria-label={`${name} character animation`}
       onPointerMove={trackPointer}
       onPointerLeave={() => setGaze(0, 0)}
     >
-      <div className="bao" ref={artwork} aria-hidden="true">
-        <img src={`${SPRITES}svg/base.svg`} alt="" draggable="false" />
+      <div className="mascot-artwork" ref={artwork} aria-hidden="true">
+        <img src={`${sprites}svg/base.svg`} alt="" draggable="false" />
 
         <svg
-          className="bao-gaze"
-          data-speaking={speaking}
-          viewBox="0 0 512 512"
+          className="mascot-gaze"
+          viewBox={`0 0 ${rig.canvas.join(" ")}`}
           hidden={eyes !== "open"}
         >
           <defs>
             <clipPath id={eyeMask}>
-              <ellipse cx="188" cy="244" rx="24" ry="28" />
-              <ellipse cx="324" cy="244" rx="24" ry="28" />
+              {gaze.centers.map((x) => (
+                <ellipse key={x} cx={x} cy={gaze.eyeY} rx={gaze.eyeRx} ry={gaze.eyeRy} />
+              ))}
             </clipPath>
           </defs>
 
-          <ellipse cx="188" cy="244" rx="24" ry="28" fill="#fff" />
-          <ellipse cx="324" cy="244" rx="24" ry="28" fill="#fff" />
+          {gaze.centers.map((x) => (
+            <ellipse key={x} cx={x} cy={gaze.eyeY} rx={gaze.eyeRx} ry={gaze.eyeRy} fill="#fff" />
+          ))}
 
           <g clipPath={`url(#${eyeMask})`}>
-            <g className="bao-pupils">
-              <ellipse cx="188" cy="247" rx="15.8" ry="19" fill="#15151c" />
-              <ellipse cx="324" cy="247" rx="15.8" ry="19" fill="#15151c" />
-              <circle cx="193.8" cy="237.3" r="5.8" fill="#fff" />
-              <circle cx="329.8" cy="237.3" r="5.8" fill="#fff" />
+            <g className="mascot-pupils">
+              {gaze.centers.map((x) => (
+                <g key={x}>
+                  <ellipse
+                    cx={x}
+                    cy={gaze.eyeY + 3}
+                    rx={gaze.pupilRx}
+                    ry={gaze.pupilRy}
+                    fill={gaze.pupilColor}
+                  />
+                  <circle
+                    cx={x + gaze.highlightX}
+                    cy={gaze.eyeY + gaze.highlightY}
+                    r={gaze.highlightRadius}
+                    fill="#fff"
+                  />
+                </g>
+              ))}
             </g>
           </g>
         </svg>
 
-        {EYE_SPRITES.map((shape) => (
+        {eyeSprites.map((shape) => (
           <img
             key={shape}
-            src={`${SPRITES}svg/eyes_${shape}.svg`}
+            src={`${sprites}svg/eyes_${shape}.svg`}
             alt=""
             draggable="false"
             hidden={shape !== eyes}
@@ -162,7 +206,7 @@ export default function BaoAvatar({ session, voiceState }) {
         {MOUTH_SHAPES.map((shape) => (
           <img
             key={shape}
-            src={SPRITES + rig.mouths[shape].svg}
+            src={sprites + rig.mouths[shape].svg}
             alt=""
             draggable="false"
             hidden={shape !== mouth}

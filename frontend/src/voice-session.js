@@ -13,6 +13,8 @@ const MAX_BUFFERED_BYTES = 256 * 1024;
 const WORKLET_URL = `${import.meta.env.BASE_URL}mic-pcm.js`;
 
 export function createVoiceSession({
+  mascotId,
+  mascotName,
   onStatus,
   onCitations,
   onTranscript,
@@ -275,7 +277,7 @@ function sendMicrophoneAudio(pcm) {
     sources.add(source);
     turnDone = false;
 
-    onStatus("Bao is speaking", "speaking");
+    onStatus(`${mascotName} is speaking`, "speaking");
   }
 
   function handleTranscription(message) {
@@ -310,6 +312,7 @@ function sendMicrophoneAudio(pcm) {
 
   function connect() {
     const url = new URL("/api/v1/live", window.location.href);
+    url.searchParams.set("mascot", mascotId);
 
     url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
 

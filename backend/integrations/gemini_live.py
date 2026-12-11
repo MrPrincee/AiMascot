@@ -9,12 +9,39 @@ from google.genai import types
 from google.genai.live import AsyncSession
 
 from backend.core.config import GeminiSettings
-from backend.integrations.retrieval import Passage, retrieve_passages
+from backend.integrations.retrieval import (
+    MascotCollection,
+    Passage,
+    retrieve_passages,
+)
+
 
 logger = logging.getLogger(__name__)
-KNOWLEDGE_SEARCH_NAME = 'search_knowledge_base'
-LIST_KNOWLEDGE_TOPICS_NAME = 'list_knowledge_topics'
-REPORT_CITATIONS_NAME = 'report_citations'
+
+KNOWLEDGE_SEARCH_NAME = "search_knowledge_base"
+LIST_KNOWLEDGE_TOPICS_NAME = "list_knowledge_topics"
+REPORT_CITATIONS_NAME = "report_citations"
+
+
+@dataclass(frozen=True)
+class MascotProfile:
+    name: str
+    collection: MascotCollection
+    topics: tuple[str, ...]
+
+
+MASCOTS = {
+    "bao": MascotProfile(
+        "Bao",
+        "qdrant_collection_bao",
+        ("account", "bonuses", "general platform help"),
+    ),
+    "tiko": MascotProfile(
+        "Tiko",
+        "qdrant_collection_tiko",
+        ("deposits", "withdrawals", "payouts and payment checks", "pricing"),
+    ),
+}
 
 
 @dataclass
@@ -24,15 +51,30 @@ class VoiceEvidence:
 
 
 @asynccontextmanager
-async def open_live_session() -> AsyncIterator[AsyncSession]:
+async def open_live_session(mascot: MascotProfile) -> AsyncIterator[AsyncSession]:
     settings = GeminiSettings()
+    topics = ", ".join(mascot.topics)
+    other_topics = ". ".join(
+        f"Talk to {other.name} for {', '.join(other.topics)}"
+        for other in MASCOTS.values()
+        if other != mascot
+    )
+
+    pricing_redirect = (
+        "If the user asks about prices or pricing, tell them in their language "
+        "to select Talk to Tiko for pricing. Redirect directly without "
+        "searching or quoting prices yourself. "
+        if mascot.name == "Bao"
+        else ""
+    )
+
     config = types.LiveConnectConfig(
         response_modalities=[types.Modality.AUDIO],
         output_audio_transcription=types.AudioTranscriptionConfig(),
         input_audio_transcription=types.AudioTranscriptionConfig(),
         speech_config=types.SpeechConfig(
             voice_config=types.VoiceConfig(
-                prebuilt_voice_config=types.PrebuiltVoiceConfig(voice_name='Zeno'),
+                prebuilt_voice_config=types.PrebuiltVoiceConfig(voice_name="Zeno"),
             ),
         ),
         realtime_input_config=types.RealtimeInputConfig(
@@ -52,57 +94,70 @@ async def open_live_session() -> AsyncIterator[AsyncSession]:
             ),
         ),
     )
+
     config.tools = [
         types.Tool(function_declarations=[
             types.FunctionDeclaration(
                 name=KNOWLEDGE_SEARCH_NAME,
-                description='Find passages that support an answer to a factual question.',
+                description="Find passages that support an answer to a factual question.",
                 behavior=types.Behavior.BLOCKING,
                 parameters=types.Schema(
                     type=types.Type.OBJECT,
                     properties={
-                        'question': types.Schema(
+                        "question": types.Schema(
                             type=types.Type.STRING,
-                            description="The user's question in its original language, preserving names and titles.",
+                            description=(
+                                "The user's question in its original language, "
+                                "preserving names and titles."
+                            ),
                         ),
                     },
-                    required=['question'],
+                    required=["question"],
                 ),
             ),
             types.FunctionDeclaration(
                 name=LIST_KNOWLEDGE_TOPICS_NAME,
                 description=(
-                    'List the topics Bao can talk about. Use when the user asks '
-                    'what Bao knows, what topics are covered, or what they can ask.'
+                    "List the current mascot's topics. Use when the user asks "
+                    "what you know, what topics are covered, or what they can ask."
                 ),
                 behavior=types.Behavior.BLOCKING,
             ),
             types.FunctionDeclaration(
                 name=REPORT_CITATIONS_NAME,
-                description='Report the exact Qdrant points that support the spoken answer.',
+                description="Report the exact Qdrant points that support the spoken answer.",
                 behavior=types.Behavior.BLOCKING,
                 parameters=types.Schema(
                     type=types.Type.OBJECT,
                     properties={
-                        'point_ids': types.Schema(
+                        "point_ids": types.Schema(
                             type=types.Type.ARRAY,
                             items=types.Schema(type=types.Type.STRING),
-                            description="Point IDs from this turn's search results that support the answer.",
+                            description=(
+                                "Point IDs from this turn's search results "
+                                "that support the answer."
+                            ),
                         ),
                     },
-                    required=['point_ids'],
+                    required=["point_ids"],
                 ),
             ),
         ]),
     ]
+
     config.system_instruction = (
-        "You are a dedicated knowledge base assistant, not a general-purpose AI assistant. "
+        f"You are {mascot.name}, a voice assistant for these topics only: {topics}. "
+        f"The other mascot's conversation button is: {other_topics}. "
+        f"{pricing_redirect}"
+        "If the user asks about the other mascot's topics, direct them to that "
+        "mascot's button in the user's language. Do not answer factual questions "
+        "outside your assigned topics. For a question covering both mascots, "
+        "answer only the part within your own topics and redirect the rest. "
         "Your primary responsibility is to answer questions using only information "
         "retrieved from the provided knowledge base. "
         "If the user asks what you know, what topics you cover, or what they can ask, "
         "call list_knowledge_topics. Briefly name the returned topics in the user's "
         "language and invite them to pick one. Preserve the order of the topics. "
-        "If the list is empty, say the topic list is unavailable. "
         "A topic-list reply requires no search or citations. "
         "Use the conversation to resolve references to earlier messages. "
         "If the audio is unclear or two plausible interpretations would change "
@@ -111,7 +166,8 @@ async def open_live_session() -> AsyncIterator[AsyncSession]:
         "If too little speech is understandable, ask the user to repeat it. "
         "Once the request is clear, search using the original question together "
         "with the user's clarification. "
-        "You MUST call search_knowledge_base before answering a factual request. "
+        "You MUST call search_knowledge_base before answering a factual request "
+        "within your assigned topics. Redirections require no search or citations. "
         "Greetings, farewells, and expressions of thanks require no search. "
         "This includes mathematical calculations, general knowledge, programming, "
         "translations, advice, and simple questions. "
@@ -146,57 +202,89 @@ async def open_live_session() -> AsyncIterator[AsyncSession]:
         "is temporarily unavailable. "
         "Never substitute your own knowledge when retrieval fails."
     )
+
     async with genai.Client(
         api_key=settings.gemini_api_key.get_secret_value(),
-        http_options=types.HttpOptions(api_version='v1beta'),
+        http_options=types.HttpOptions(api_version="v1beta"),
     ).aio as client:
-        async with client.live.connect(model=settings.gemini_model, config=config) as session:
+        async with client.live.connect(
+            model=settings.gemini_model,
+            config=config,
+        ) as session:
             yield session
 
 
 async def respond_to_tool_call(
-    session: AsyncSession, call: types.FunctionCall, evidence: VoiceEvidence,
+    session: AsyncSession,
+    call: types.FunctionCall,
+    evidence: VoiceEvidence,
+    mascot: MascotProfile,
 ) -> None:
     args = call.args or {}
     response: dict[str, object]
+
     if call.name == KNOWLEDGE_SEARCH_NAME:
-        question = args.get('question')
+        question = args.get("question")
+
         if not isinstance(question, str) or not question.strip():
-            response = {'error': 'A search question is required.'}
+            response = {"error": "A search question is required."}
         else:
             try:
                 async with asyncio.timeout(8):
-                    passages = await asyncio.to_thread(retrieve_passages, question.strip())
+                    passages = await asyncio.to_thread(
+                        retrieve_passages,
+                        question.strip(),
+                        mascot.collection,
+                    )
+
                 for passage in passages:
-                    evidence.retrieved[str(passage['point_id'])] = passage
-                response = {'passages': [
-                    {**passage, 'point_id': str(passage['point_id'])}
-                    for passage in passages
-                ]}
+                    evidence.retrieved[str(passage["point_id"])] = passage
+
+                response = {
+                    "passages": [
+                        {**passage, "point_id": str(passage["point_id"])}
+                        for passage in passages
+                    ],
+                }
             except Exception:
-                logger.exception('Gemini Live knowledge search failed')
-                response = {'error': 'Knowledge base search is unavailable.'}
+                logger.exception("Gemini Live knowledge search failed")
+                response = {"error": "Knowledge base search is unavailable."}
+
     elif call.name == LIST_KNOWLEDGE_TOPICS_NAME:
-        response = {'topics': GeminiSettings().knowledge_topics}
+        response = {"topics": list(mascot.topics)}
+
     elif call.name == REPORT_CITATIONS_NAME:
-        point_ids = args.get('point_ids')
+        point_ids = args.get("point_ids")
+
         if not isinstance(point_ids, list):
-            response = {'error': "Provide a list of point IDs from this turn's search."}
+            response = {
+                "error": "Provide a list of point IDs from this turn's search.",
+            }
         else:
             valid_ids = dict.fromkeys(
-                point_id for point_id in point_ids
+                point_id
+                for point_id in point_ids
                 if isinstance(point_id, str) and point_id in evidence.retrieved
             )
-            evidence.cited = [evidence.retrieved[point_id] for point_id in valid_ids]
-            response = {'accepted_point_ids': list(valid_ids)}
+
+            evidence.cited = [
+                evidence.retrieved[point_id] for point_id in valid_ids
+            ]
+            response = {"accepted_point_ids": list(valid_ids)}
+
     else:
-        response = {'error': 'Unknown tool.'}
+        response = {"error": "Unknown tool."}
+
     await session.send_tool_response(
-        function_responses=types.FunctionResponse(id=call.id, name=call.name, response=response),
+        function_responses=types.FunctionResponse(
+            id=call.id,
+            name=call.name,
+            response=response,
+        ),
     )
 
 
 async def send_pcm(session: AsyncSession, pcm: bytes) -> None:
     await session.send_realtime_input(
-        audio=types.Blob(data=pcm, mime_type='audio/pcm;rate=16000'),
+        audio=types.Blob(data=pcm, mime_type="audio/pcm;rate=16000"),
     )

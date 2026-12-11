@@ -53,6 +53,16 @@ h3 {
 
 /* Avatar */
 
+.mascot-panel {
+  display: grid;
+  gap: .75rem;
+  min-width: 0;
+}
+
+.mascot-switch {
+  justify-self: center;
+}
+
 .stage,
 .conversation {
   border: 1px solid var(--line);
@@ -76,14 +86,14 @@ h3 {
   container-type: size;
 }
 
-.bao {
+.mascot-artwork {
   position: relative;
   width: min(90cqw, 92cqh);
   aspect-ratio: 1;
 }
 
-.bao img,
-.bao-gaze {
+.mascot-artwork img,
+.mascot-gaze {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -91,11 +101,11 @@ h3 {
   pointer-events: none;
 }
 
-.bao-gaze[hidden] {
+.mascot-gaze[hidden] {
   display: none;
 }
 
-.bao-pupils {
+.mascot-pupils {
   transform: translate(
     var(--gaze-x, 0px),
     var(--gaze-y, 0px)
@@ -150,7 +160,7 @@ button {
   cursor: pointer;
 }
 
-#start {
+.start-conversation {
   background: #dbb4ff;
   color: #231431;
   border-color: transparent;
@@ -348,7 +358,7 @@ details p {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .bao-pupils {
+  .mascot-pupils {
     transition: none;
   }
 }
