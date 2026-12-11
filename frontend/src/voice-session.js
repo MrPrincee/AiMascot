@@ -2,6 +2,10 @@
 const REPLY_SAMPLE_RATE = 24000;
 const MIC_SAMPLE_RATE = 16000;
 const MIC_SPEECH_LEVEL = 0.02;
+const MIC_GATE_LEVEL = 0.02;
+const MIC_GATE_SPEAKING_LEVEL = 0.04;
+const MIC_GATE_HOLD_MS = 300;
+const MIC_GATE_PREROLL_MS = 200;
 const MIN_SPEECH_MS = 120;
 const SPEECH_PAUSE_MS = 600;
 const WAITING_TIMEOUT_MS = 15000;
@@ -30,6 +34,12 @@ export function createVoiceSession({
   let quietMs = 0;
   let nextStart = 0;
 
+
+  let gateHoldMs = 0;
+  let gateBufferMs = 0;
+  const gateBuffer = [];
+
+
   let ready = false;
   let turnDone = false;
   let stopped = false;
@@ -49,6 +59,68 @@ export function createVoiceSession({
     speechMs = 0;
     quietMs = 0;
   }
+
+  function microphoneVolume(pcm) {
+  if (!pcm.byteLength) return 0;
+
+  const bytes = new DataView(pcm);
+  const sampleCount = pcm.byteLength / 2;
+
+  let squared = 0;
+
+  for (let offset = 0; offset < pcm.byteLength; offset += 2) {
+    const sample = bytes.getInt16(offset, true) / 32768;
+    squared += sample * sample;
+  }
+
+  return Math.sqrt(squared / sampleCount);
+}
+
+function sendMicrophoneAudio(pcm) {
+  if (!pcm.byteLength) return;
+
+  const durationMs =
+    (pcm.byteLength / 2) * 1000 / MIC_SAMPLE_RATE;
+
+  const threshold = sources.size
+    ? MIC_GATE_SPEAKING_LEVEL
+    : MIC_GATE_LEVEL;
+
+  const volume = microphoneVolume(pcm);
+
+  if (volume >= threshold) {
+    gateHoldMs = MIC_GATE_HOLD_MS;
+  } else {
+    gateHoldMs = Math.max(0, gateHoldMs - durationMs);
+  }
+
+  gateBuffer.push({
+    pcm,
+    durationMs,
+    audible: gateHoldMs > 0,
+  });
+
+  gateBufferMs += durationMs;
+
+  if (gateHoldMs > 0) {
+    for (const frame of gateBuffer) {
+      frame.audible = true;
+    }
+  }
+
+  while (gateBufferMs > MIC_GATE_PREROLL_MS) {
+    const frame = gateBuffer.shift();
+
+    gateBufferMs -= frame.durationMs;
+
+    const output = frame.audible
+      ? frame.pcm
+      : new ArrayBuffer(frame.pcm.byteLength);
+
+    socket.send(output);
+    observeMicPause(output);
+  }
+}
 
   function observeMicPause(pcm) {
     if (sources.size || !pcm.byteLength) return;
@@ -125,6 +197,9 @@ export function createVoiceSession({
     clearTimeout(setupTimer);
     resetWaiting();
     clearPlayback();
+    gateBuffer.length = 0;
+    gateBufferMs = 0;
+    gateHoldMs = 0;
 
     microphone?.getTracks().forEach((track) => track.stop());
 
@@ -417,9 +492,7 @@ export function createVoiceSession({
           return;
         }
 
-        socket.send(data);
-
-        observeMicPause(data);
+        sendMicrophoneAudio(data);
       };
 
       capture.addEventListener("processorerror", () => {
