@@ -13,6 +13,7 @@ from backend.integrations.retrieval import Passage, retrieve_passages
 
 logger = logging.getLogger(__name__)
 KNOWLEDGE_SEARCH_NAME = 'search_knowledge_base'
+LIST_KNOWLEDGE_TOPICS_NAME = 'list_knowledge_topics'
 REPORT_CITATIONS_NAME = 'report_citations'
 
 
@@ -69,6 +70,14 @@ async def open_live_session() -> AsyncIterator[AsyncSession]:
                 ),
             ),
             types.FunctionDeclaration(
+                name=LIST_KNOWLEDGE_TOPICS_NAME,
+                description=(
+                    'List the topics Bao can talk about. Use when the user asks '
+                    'what Bao knows, what topics are covered, or what they can ask.'
+                ),
+                behavior=types.Behavior.BLOCKING,
+            ),
+            types.FunctionDeclaration(
                 name=REPORT_CITATIONS_NAME,
                 description='Report the exact Qdrant points that support the spoken answer.',
                 behavior=types.Behavior.BLOCKING,
@@ -90,13 +99,17 @@ async def open_live_session() -> AsyncIterator[AsyncSession]:
         "You are a dedicated knowledge base assistant, not a general-purpose AI assistant. "
         "Your primary responsibility is to answer questions using only information "
         "retrieved from the provided knowledge base. "
-        "For every user question or request, you MUST call "
-        "search_knowledge_base before providing an answer. "
-        "This includes mathematical calculations, general knowledge, "
-        "programming, translations, advice, and simple questions. "
-        "The only exceptions are greetings, farewells, and expressions of thanks. "
-        "Never answer a question directly without searching the knowledge base first, "
-        "even if you already know the answer. "
+        "If the user asks what you know, what topics you cover, or what they can ask, "
+        "call list_knowledge_topics. Briefly name the returned topics in the user's "
+        "language and invite them to pick one. Preserve the order of the topics. "
+        "If the list is empty, say the topic list is unavailable. "
+        "A topic-list reply requires no search or citations. "
+        "For every other question or request, you MUST call search_knowledge_base "
+        "before answering, except for greetings, farewells, and expressions of thanks. "
+        "This includes mathematical calculations, general knowledge, programming, "
+        "translations, advice, and simple questions. "
+        "If the user selects a topic by its position in the list, resolve the topic "
+        "from the conversation before calling search_knowledge_base. "
         "Pass the user's question to search_knowledge_base in its original language, "
         "preserving names and titles. "
         "Answer only when the retrieved passages explicitly support your answer. "
@@ -151,6 +164,8 @@ async def respond_to_tool_call(
             except Exception:
                 logger.exception('Gemini Live knowledge search failed')
                 response = {'error': 'Knowledge base search is unavailable.'}
+    elif call.name == LIST_KNOWLEDGE_TOPICS_NAME:
+        response = {'topics': GeminiSettings().knowledge_topics}
     elif call.name == REPORT_CITATIONS_NAME:
         point_ids = args.get('point_ids')
         if not isinstance(point_ids, list):

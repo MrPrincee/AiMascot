@@ -7,6 +7,7 @@ class GeminiSettings(BaseSettings):
 
     gemini_api_key: SecretStr
     gemini_model: str = "gemini-4-live"
+    knowledge_topics: list[str] = []
 
 
 class AiMascotQdrantSettings(BaseSettings):
