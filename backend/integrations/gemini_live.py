@@ -28,13 +28,27 @@ async def open_live_session() -> AsyncIterator[AsyncSession]:
     config = types.LiveConnectConfig(
         response_modalities=[types.Modality.AUDIO],
         output_audio_transcription=types.AudioTranscriptionConfig(),
+        input_audio_transcription=types.AudioTranscriptionConfig(),
         speech_config=types.SpeechConfig(
             voice_config=types.VoiceConfig(
-                prebuilt_voice_config=types.PrebuiltVoiceConfig(voice_name='Bodi'),
+                prebuilt_voice_config=types.PrebuiltVoiceConfig(voice_name='Zeno'),
             ),
         ),
         realtime_input_config=types.RealtimeInputConfig(
-            automatic_activity_detection=types.AutomaticActivityDetection(disabled=False),
+            automatic_activity_detection=types.AutomaticActivityDetection(
+                disabled=False,
+                start_of_speech_sensitivity=(
+                    types.StartSensitivity.START_SENSITIVITY_LOW
+                ),
+                end_of_speech_sensitivity=(
+                    types.EndSensitivity.END_SENSITIVITY_LOW
+                ),
+                prefix_padding_ms=300,
+                silence_duration_ms=600,
+            ),
+            activity_handling=(
+                types.ActivityHandling.START_OF_ACTIVITY_INTERRUPTS
+            ),
         ),
     )
     config.tools = [

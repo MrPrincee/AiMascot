@@ -1,7 +1,7 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 
-const backendPort = process.env.AIMASCOT_BACKEND_PORT || "8000";
+const backendPort = process.env.AIMASCOT_BACKEND_PORT || "8001";
 
 export default defineConfig({
   plugins: [react()],
